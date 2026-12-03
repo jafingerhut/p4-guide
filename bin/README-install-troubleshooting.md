@@ -31,7 +31,6 @@ compiled again.
 
 | Date published | Operating system | x86_64 VM Image link | Tested working on x86_64 Windows? | aarch64 VM Image link | Tested working on Apple Silicon macOS? |
 | -------------- | ---------------- | -------------------- | --------------------- | ------------------------ | -------------------------- |
-
 | 2026-Dec-01 | Ubuntu 24.04 | [5.8 GByte VM image](https://drive.google.com/file/d/1wq3OUacj-vTRW1ITMvBJ_J5sys7A7Ab6/view?usp=sharing) | Combo37 | [3.6 GByte VM image](https://drive.google.com/file/d/1KsRBSYKIgNcJs5TLSyS59o_ACXyO59m1/view?usp=sharing) | Combo39 |
 | 2026-Oct-01 | Ubuntu 24.04 | [5.7 GByte VM image](https://drive.google.com/file/d/1_-Tr5mKCvjP1TCGQvjVTA5bqyNefGqSP/view?usp=sharing) | Combo37 | [5.5 GByte VM image](https://drive.google.com/file/d/1AlTV6rlxdRW8P6oMi0ECIMG8CiNEZJBb/view?usp=sharing) | Combo38 |
 | 2026-Sep-01 | Ubuntu 24.04 | [5.5 GByte VM image](https://drive.google.com/file/d/1pl659YrTcNlk9Y61lVLaky0R12vRrUoU/view?usp=sharing) | Combo35 | [5.4 GByte VM image](https://drive.google.com/file/d/1HBX3IaqRCwF8NhDufUjVRwUwWt_q5v0B/view?usp=sharing) | Combo36 |
