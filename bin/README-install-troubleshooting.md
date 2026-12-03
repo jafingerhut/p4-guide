@@ -11,8 +11,9 @@ Pick one of these alternatives that best fits your situation:
     Silicon Mac, and I am comfortable downloading and running a
     virtual machine image with the P4 open source tools already
     compiled and installed, e.g. using the virtual machine application
-    VirtualBox (or UTM, for Apple Silicon Mac images I have created
-    since 2026-Dec).
+    [VirtualBox](https://www.virtualbox.org) (or
+    [UTM](https://getutm.app), for Apple Silicon Mac images I have
+    created since 2026-Dec).
 
 If your answer is (a), see the section below [Quick instructions for
 successful install script
