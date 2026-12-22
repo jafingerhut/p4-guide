@@ -56,7 +56,7 @@ with open('tcp_options_headers_inside_headers_t_definition.p4', 'w') as f:
               file=f)
 
 with open('parse_tcp_select_dataOffset_transitions.p4', 'w') as f:
-    for i in range(10):
+    for i in range(11):
         dataOffset_value = i + 5
         if i == 0:
             # No options
@@ -67,7 +67,7 @@ with open('parse_tcp_select_dataOffset_transitions.p4', 'w') as f:
                   file=f)
 
 with open('tcp_options_parser_states.p4', 'w') as f:
-    for i in range(1, 10):
+    for i in range(1, 11):
         print("    state parse_tcp_options_length_%d_bytes {"
               "" % (4*i),
               file=f)
@@ -110,6 +110,7 @@ with open('get_tcp_options_byte.p4', 'w') as f:
     print("""        }
     }
     apply {
+        val = 0;  // in case offset is out of range
         t_get_tcp_options_byte.apply();
     }""", file=f)
 
@@ -150,6 +151,7 @@ with open('get_tcp_options_bit32.p4', 'w') as f:
     print("""        }
     }
     apply {
+        val = 0;  // in case offset is out of range
         t_get_tcp_options_byte.apply();
     }""", file=f)
 
