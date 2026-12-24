@@ -165,7 +165,7 @@ then
     git submodule update --init --recursive
 fi
 
-if [ ${DO_DELETE_BUILD_DIR} -eq 1 -a -d build]
+if [ ${DO_DELETE_BUILD_DIR} -eq 1 -a -d build ]
 then
     echo "Deleting build directory"
     /bin/rm -fr build
