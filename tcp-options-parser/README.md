@@ -29,8 +29,10 @@ p4c --target bmv2 --arch v1model tcp-options-parser.p4
 ```
 
 `p4c` as of that date now has better support for `header_union` than
-it had in 2017.  I have not tested whether the compiled program
-executes correctly using `simple_switch`.
+it had in 2017.  With `p4c` version 1.2.5.19 and `simple_switch`
+version 1.15.8, the compiled program parses the options of typical TCP
+SYN and ACK packets correctly.  It does not parse TCP headers in
+packets with IPv4 options.
 
 `tcp-options-parser2.p4` is a somewhat modified version that does not
 use the `header_union` feature of the P4 language, but as a result it

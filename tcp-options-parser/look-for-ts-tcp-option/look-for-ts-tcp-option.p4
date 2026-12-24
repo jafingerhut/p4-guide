@@ -108,8 +108,12 @@ parser parserImpl(packet_in packet,
     }
     state parse_ipv4 {
         packet.extract(hdr.ipv4);
-        transition select(hdr.ipv4.protocol) {
-            6: parse_tcp;
+        // This program does not parse IPv4 options.  If there are any
+        // (ihl > 5), or if this is not the first fragment, a TCP
+        // header does not start here, so do not try to parse one.
+        transition select(hdr.ipv4.ihl, hdr.ipv4.fragOffset,
+                          hdr.ipv4.protocol) {
+            (5, 0, 6): parse_tcp;
             default: accept;
         }
     }
@@ -178,9 +182,11 @@ control get_option_kind_info(
         expected_fixed_length = 0;  // See Note 1
     }
     action unknown_option() {
+        // All options except END_OF_OPTIONS and NOP have a length, so
+        // options not known here can be skipped.
         known_option = false;
-        kind_followed_by_length = false;  // See Note 1
-        fixed_length = false;  // See Note 1
+        kind_followed_by_length = true;
+        fixed_length = false;
         expected_fixed_length = 0;  // See Note 1
     }
     table t_get_option_kind_info {
@@ -197,7 +203,7 @@ control get_option_kind_info(
             TCP_OPTION_END_OF_OPTIONS: kind_only();
             TCP_OPTION_NOP:            kind_only();
             TCP_OPTION_MSS:            one_legal_length(4);
-            TCP_OPTION_WINDOW_SCALE:   one_legal_length(4);
+            TCP_OPTION_WINDOW_SCALE:   one_legal_length(3);
             TCP_OPTION_SACK_PERMITTED: one_legal_length(2);
             TCP_OPTION_SACK:           variable_length();
             TCP_OPTION_TIMESTAMPS:     one_legal_length(10);
@@ -238,10 +244,6 @@ control parse_one_tcp_option(
             {offset, option_kind, (bit<1>) known_option});
         log_msg("     kind_followed_by_length={} fixed_length={} expected_fixed_length={}",
             {(bit<1>) kind_followed_by_length, (bit<1>) fixed_length, expected_fixed_length});
-        if (!known_option) {
-            executed_break = true;
-            return;
-        }
         if (kind_followed_by_length) {
             if ((offset + 1) >= options_length) {
                 // malformed TCP options - fell off end of TCP options header
@@ -254,14 +256,21 @@ control parse_one_tcp_option(
                 executed_break = true;
                 return;
             }
-            // This code assumes that if fixed_length is FALSE, the
-            // length in the packet is correct.  For the SACK option,
-            // it is possible to check that the option length is one
-            // of a few legal values.
+            if (option_len_bytes < 2 ||
+                (option_kind == TCP_OPTION_SACK &&
+                 option_len_bytes != 10 && option_len_bytes != 18 &&
+                 option_len_bytes != 26 && option_len_bytes != 34))
+            {
+                // malformed TCP options - incorrect length
+                executed_break = true;
+                return;
+            }
         } else {
             option_len_bytes = 1;
         }
-        if ((offset + option_len_bytes) > options_length) {
+        // offset < options_length here, so this cannot wrap around, but
+        // offset + option_len_bytes could.
+        if (option_len_bytes > (options_length - offset)) {
             // option is too long to fit in packet's TCP options
             executed_break = true;
             return;
@@ -300,7 +309,7 @@ control ingressImpl(inout headers_t hdr,
 
     apply {
         stdmeta.egress_spec = 1;
-        if (hdr.tcp.isValid()) {
+        if (hdr.tcp.isValid() && stdmeta.parser_error == error.NoError) {
             offset = 0;
             options_length = (((bit<8>) hdr.tcp.dataOffset) << 2) - 20;
 

@@ -89,30 +89,55 @@ header Tcp_option_nop_h {
 }
 header Tcp_option_ss_h {
     bit<8>  kind;
-    bit<32> maxSegmentSize;
+    bit<8>  length;
+    bit<16> maxSegmentSize;
 }
 header Tcp_option_s_h {
     bit<8>  kind;
-    bit<24> scale;
+    bit<8>  length;
+    bit<8>  scale;
+}
+header Tcp_option_sack_permitted_h {
+    bit<8>  kind;
+    bit<8>  length;
 }
 header Tcp_option_sack_h {
     bit<8>         kind;
     bit<8>         length;
     varbit<256>    sack;
 }
+header Tcp_option_timestamps_h {
+    bit<8>  kind;
+    bit<8>  length;
+    bit<32> TSval;
+    bit<32> TSecr;
+}
+// Any option with a kind not listed above.  The options are at most 40
+// bytes long, so at most 38 bytes can follow the kind and length.
+header Tcp_option_unknown_h {
+    bit<8>         kind;
+    bit<8>         length;
+    varbit<304>    data;
+}
 header_union Tcp_option_h {
     Tcp_option_end_h  end;
     Tcp_option_nop_h  nop;
     Tcp_option_ss_h   ss;
     Tcp_option_s_h    s;
+    Tcp_option_sack_permitted_h sack_permitted;
     Tcp_option_sack_h sack;
+    Tcp_option_timestamps_h timestamps;
+    Tcp_option_unknown_h unknown;
 }
 
-// Defines a stack of 10 tcp options
-typedef Tcp_option_h[10] Tcp_option_stack;
+// Defines a stack of 40 tcp options, enough for the worst case of 40
+// bytes of options that are all 1-byte NOP options.  A smaller stack is
+// easier to fit into some targets, but then a packet with too many
+// options causes error.StackOutOfBounds.
+typedef Tcp_option_h[40] Tcp_option_stack;
 
 header Tcp_option_padding_h {
-    varbit<256> padding;
+    varbit<312> padding;  // at most 39 bytes, after an end option
 }
 
 struct headers {
@@ -135,10 +160,12 @@ struct metadata {
 error {
     TcpDataOffsetTooSmall,
     TcpOptionTooLongForHeader,
-    TcpBadSackOptionLength
+    TcpBadSackOptionLength,
+    TcpBadOptionLength
 }
 
-struct Tcp_option_sack_top
+// The first 2 bytes of every option except end and nop
+struct Tcp_option_top
 {
     bit<8> kind;
     bit<8> length;
@@ -187,7 +214,10 @@ parser Tcp_option_parser(packet_in b,
             1: parse_tcp_option_nop;
             2: parse_tcp_option_ss;
             3: parse_tcp_option_s;
+            4: parse_tcp_option_sack_permitted;
             5: parse_tcp_option_sack;
+            8: parse_tcp_option_timestamps;
+            default: parse_tcp_option_unknown;
         }
     }
     state parse_tcp_option_end {
@@ -216,19 +246,32 @@ parser Tcp_option_parser(packet_in b,
         transition next_option;
     }
     state parse_tcp_option_ss {
-        verify(tcp_hdr_bytes_left >= 5, error.TcpOptionTooLongForHeader);
-        tcp_hdr_bytes_left = tcp_hdr_bytes_left - 5;
+        verify(tcp_hdr_bytes_left >= 4, error.TcpOptionTooLongForHeader);
+        verify(b.lookahead<Tcp_option_top>().length == 4,
+               error.TcpBadOptionLength);
+        tcp_hdr_bytes_left = tcp_hdr_bytes_left - 4;
         b.extract(vec.next.ss);
         transition next_option;
     }
     state parse_tcp_option_s {
-        verify(tcp_hdr_bytes_left >= 4, error.TcpOptionTooLongForHeader);
-        tcp_hdr_bytes_left = tcp_hdr_bytes_left - 4;
+        verify(tcp_hdr_bytes_left >= 3, error.TcpOptionTooLongForHeader);
+        verify(b.lookahead<Tcp_option_top>().length == 3,
+               error.TcpBadOptionLength);
+        tcp_hdr_bytes_left = tcp_hdr_bytes_left - 3;
         b.extract(vec.next.s);
         transition next_option;
     }
+    state parse_tcp_option_sack_permitted {
+        verify(tcp_hdr_bytes_left >= 2, error.TcpOptionTooLongForHeader);
+        verify(b.lookahead<Tcp_option_top>().length == 2,
+               error.TcpBadOptionLength);
+        tcp_hdr_bytes_left = tcp_hdr_bytes_left - 2;
+        b.extract(vec.next.sack_permitted);
+        transition next_option;
+    }
     state parse_tcp_option_sack {
-        bit<8> n_sack_bytes = b.lookahead<Tcp_option_sack_top>().length;
+        verify(tcp_hdr_bytes_left >= 2, error.TcpOptionTooLongForHeader);
+        bit<8> n_sack_bytes = b.lookahead<Tcp_option_top>().length;
         // I do not have global knowledge of all TCP SACK
         // implementations, but from reading the RFC, it appears that
         // the only SACK option lengths that are legal are 2+8*n for
@@ -239,7 +282,29 @@ parser Tcp_option_parser(packet_in b,
         verify(tcp_hdr_bytes_left >= (bit<7>) n_sack_bytes,
                error.TcpOptionTooLongForHeader);
         tcp_hdr_bytes_left = tcp_hdr_bytes_left - (bit<7>) n_sack_bytes;
-        b.extract(vec.next.sack, (bit<32>) (8 * n_sack_bytes - 16));
+        // Cast before multiplying, because 8 * 34 does not fit in 8 bits.
+        b.extract(vec.next.sack, 8 * (bit<32>) n_sack_bytes - 16);
+        transition next_option;
+    }
+    state parse_tcp_option_timestamps {
+        verify(tcp_hdr_bytes_left >= 10, error.TcpOptionTooLongForHeader);
+        verify(b.lookahead<Tcp_option_top>().length == 10,
+               error.TcpBadOptionLength);
+        tcp_hdr_bytes_left = tcp_hdr_bytes_left - 10;
+        b.extract(vec.next.timestamps);
+        transition next_option;
+    }
+    state parse_tcp_option_unknown {
+        // RFC 9293 Section 3.1 requires ignoring options that are not
+        // implemented.  All of them have a length byte, which counts
+        // the kind and length bytes, too.
+        verify(tcp_hdr_bytes_left >= 2, error.TcpOptionTooLongForHeader);
+        bit<8> n_bytes = b.lookahead<Tcp_option_top>().length;
+        verify(n_bytes >= 2, error.TcpBadOptionLength);
+        verify((bit<8>) tcp_hdr_bytes_left >= n_bytes,
+               error.TcpOptionTooLongForHeader);
+        tcp_hdr_bytes_left = tcp_hdr_bytes_left - (bit<7>) n_bytes;
+        b.extract(vec.next.unknown, 8 * (bit<32>) n_bytes - 16);
         transition next_option;
     }
 }
@@ -263,8 +328,12 @@ parser ParserImpl(packet_in packet,
     }
     state parse_ipv4 {
         packet.extract(hdr.ipv4);
-        transition select(hdr.ipv4.protocol) {
-            6: parse_tcp;
+        // This program does not parse IPv4 options.  If there are any
+        // (ihl > 5), or if this is not the first fragment, a TCP
+        // header does not start here, so do not try to parse one.
+        transition select(hdr.ipv4.ihl, hdr.ipv4.fragOffset,
+                          hdr.ipv4.protocol) {
+            (5, 0, 6): parse_tcp;
             default: accept;
         }
     }

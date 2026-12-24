@@ -102,7 +102,6 @@ variable.
         get_option_kind_info(option_kind, &known_option,
                       &kind_followed_by_length, &fixed_length,
                       &expected_fixed_length);
-        if (!known_option) break;
         if (kind_followed_by_length) {
             if ((offset + 1) >= options_length) {
                 // malformed TCP options - fell off end of TCP options header
@@ -113,12 +112,16 @@ variable.
                 // malformed TCP options - incorrect length
                 break;
             }
-            // This code assumes that if fixed_length is FALSE, the
-            // length in the packet is correct.  For the SACK option,
-            // it is possible to check that the option length is one
-            // of a few legal values.  See parser state
-            // 'parse_tcp_options_sack' in the program
-            // tcp-options-parser.p4 for some details on this.
+            if (option_len_bytes < 2 ||
+                (option_kind == TCP_OPTION_SACK &&
+                 option_len_bytes != 10 && option_len_bytes != 18 &&
+                 option_len_bytes != 26 && option_len_bytes != 34))
+            {
+                // malformed TCP options - incorrect length.  See
+                // parser state 'parse_tcp_option_sack' in the program
+                // tcp-options-parser.p4 for some details on SACK.
+                break;
+            }
         } else {
             option_len_bytes = 1;
         }
@@ -139,10 +142,7 @@ variable.
     }
 
     // Now if found_ts_option is TRUE, it should begin at the byte
-    // offset in the variable 'offset'.  Otherwise, it could be that
-    // some other TCP option not recognized by get_option_kind_info()
-    // was encountered, and there really is a Timestamp option in the
-    // packet, after that unrecognized one.
+    // offset in the variable 'offset'.
 
     if (found_ts_option) {
         // get_uint32_at_byte_offset is defined below, and simply gets
@@ -178,7 +178,7 @@ get_option_kind_info (uint8_t in_option_kind,
     case TCP_OPTION_WINDOW_SCALE:
         *out_kind_followed_by_length = TRUE;
         *out_fixed_length = TRUE;
-        *out_expected_fixed_length = 4;
+        *out_expected_fixed_length = 3;
         break;
     case TCP_OPTION_SACK_PERMITTED:
         *out_kind_followed_by_length = TRUE;
@@ -195,7 +195,11 @@ get_option_kind_info (uint8_t in_option_kind,
         *out_expected_fixed_length = 10;
         break;
     default:
+        // All options except END_OF_OPTIONS and NOP have a length, so
+        // options not known here can be skipped.
         *out_known_option = FALSE;
+        *out_kind_followed_by_length = TRUE;
+        *out_fixed_length = FALSE;
         break;
     }
 }
